@@ -1,0 +1,12 @@
+CREATE SCHEMA football_archive;
+SET LOCAL search_path = football_archive, public;
+CREATE TABLE release (id int PRIMARY KEY CHECK(id=1), version int NOT NULL, fingerprint text UNIQUE NOT NULL, imported_at timestamptz DEFAULT now(), manifest jsonb NOT NULL, quality jsonb);
+CREATE TABLE competition (id int PRIMARY KEY, name text NOT NULL, country text);
+CREATE TABLE team (id int PRIMARY KEY, name text NOT NULL, official_name text, country text, kind text);
+CREATE TABLE player (id int PRIMARY KEY, name text NOT NULL, alias text, born date, position text, nationality text, foot text);
+CREATE TABLE season (id int PRIMARY KEY, competition_id int REFERENCES competition NOT NULL);
+CREATE TABLE game (id int PRIMARY KEY, competition_id int REFERENCES competition NOT NULL, season_id int REFERENCES season NOT NULL, kickoff timestamptz NOT NULL, home int REFERENCES team NOT NULL, away int REFERENCES team NOT NULL, home_score int, away_score int, label text, duration text, CHECK(home<>away));
+CREATE TABLE lineup (game_id int REFERENCES game NOT NULL, team_id int REFERENCES team NOT NULL, external_player int NOT NULL, player_id int REFERENCES player, starter boolean NOT NULL, listed_goals int, PRIMARY KEY(game_id,team_id,external_player));
+CREATE TABLE substitution (game_id int REFERENCES game NOT NULL, team_id int REFERENCES team NOT NULL, ordinal int NOT NULL, minute int, player_in int, player_out int, PRIMARY KEY(game_id,team_id,ordinal));
+CREATE TABLE event (game_id int NOT NULL, ordinal int NOT NULL, external_id bigint NOT NULL, team_id int NOT NULL, player_id int, external_player int, period text NOT NULL, seconds float8 NOT NULL, kind text NOT NULL, subtype text, kind_id int, sub_id int, tags smallint[] NOT NULL, x smallint, y smallint, end_x smallint, end_y smallint);
+CREATE TABLE fixture (season text NOT NULL, competition text NOT NULL, ordinal int NOT NULL, day date NOT NULL, home text NOT NULL, away text NOT NULL, home_score int, away_score int, stage text, PRIMARY KEY(season,competition,ordinal));

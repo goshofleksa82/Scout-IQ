@@ -7,6 +7,7 @@ COPY app ./app
 COPY migrations ./migrations
 COPY ops ./ops
 COPY demo ./demo
+COPY providers ./providers
 COPY alembic.ini models.py create_admin.py database.py schemas.py security.py ./
 USER 10001
 EXPOSE 8001

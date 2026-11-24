@@ -1,0 +1,20 @@
+.archive-page { display: grid; gap: 1.5rem; padding: clamp(1rem, 3vw, 2.5rem); color: #e8f0f8; background: #101c29; min-width: 0; }
+.archive-page header h1 { font-size: clamp(1.7rem, 4vw, 2.7rem); margin: 0 0 .5rem; }
+.archive-page p, .archive-page td { font-size: 1rem; line-height: 1.55; }
+.archive-counts { color: #90cdff; }
+.archive-card { padding: clamp(.9rem, 2vw, 1.5rem); border: 1px solid #3d536a; border-radius: 12px; background: #172637; display: grid; gap: .9rem; min-width: 0; }
+.archive-card h2 { font-size: 1.35rem; margin: 0; }
+.archive-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+.archive-page label { display: grid; gap: .3rem; min-width: 0; font-size: .9rem; font-weight: 600; }
+.archive-page select, .archive-page input, .archive-page button { color: inherit; background: #20364d; border: 1px solid #65829e; border-radius: .4rem; padding: .5rem .65rem; min-height: 2.75rem; font: inherit; max-width: 100%; }
+.archive-page select:focus-visible, .archive-page input:focus-visible, .archive-page button:focus-visible, .archive-page a:focus-visible { outline: 2px solid #90cdff; outline-offset: 3px; }
+.archive-page button:disabled { opacity: .52; }
+.archive-page button:not(:disabled) { cursor: pointer; }
+.archive-actions { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; }
+.archive-table { overflow-x: auto; }
+.archive-table table { width: 100%; text-align: left; border-collapse: collapse; }
+.archive-table caption { text-align: left; padding-bottom: .4rem; }
+.archive-table td, .archive-table th { padding: .55rem .65rem; border-bottom: 1px solid #3d536a; white-space: nowrap; }
+.archive-page svg { max-width: 52rem; width: 100%; display: block; }
+.archive-page figure { margin: 0; }
+.archive-page a { text-decoration: underline; color: #90cdff; }

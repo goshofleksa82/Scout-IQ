@@ -2,6 +2,7 @@ const ALLOWED = new Set([
   "auth",
   "users",
   "players",
+  "football-archive",
   "analytics",
   "clubs",
   "club-directory",
