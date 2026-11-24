@@ -3,6 +3,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.config import settings
+from app.core.runtime_access import has_limited_database_access
 from app.core.dependencies import require_admin
 from app.core.operations import snapshot
 
@@ -25,7 +27,11 @@ def ready(response:Response,db:Session=Depends(get_db)):
         config.set_main_option('script_location',str(Path(__file__).resolve().parents[2]/'migrations'))
         expected=ScriptDirectory.from_config(config).get_current_head()
         current=db.scalar(text('SELECT version_num FROM alembic_version'))
-        if current!=expected: response.status_code=503;return {'status':'not_ready'}
+        if current != expected or (
+            settings.environment in {'staging', 'production'} and not has_limited_database_access(db)
+        ):
+            response.status_code = 503
+            return {'status': 'not_ready'}
         return {'status':'ready'}
     except SQLAlchemyError:
         db.rollback();response.status_code=503;return {'status':'not_ready'}

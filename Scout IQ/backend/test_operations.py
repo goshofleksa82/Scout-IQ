@@ -49,3 +49,22 @@ def test_url_normalization_and_log_exception_redaction():
     assert normalize_database_url('postgres://user:secret@db/scoutiq')=='postgresql+psycopg://user:secret@db/scoutiq'
     record=logging.LogRecord('example',logging.ERROR,'',1,'Operation failed',(),(ValueError,ValueError('private-body'),None))
     result=SafeJSONFormatter().format(record);assert 'private-body' not in result and json.loads(result)['error_type']=='ValueError'
+
+
+def test_hosted_readiness_refuses_owner_credentials(client, monkeypatch):
+    from app.api import health
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    db = MagicMock()
+    db.scalar.return_value = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+
+    def override():
+        yield db
+
+    monkeypatch.setitem(client.app.dependency_overrides, get_db, override)
+    monkeypatch.setattr(health, "settings", replace(health.settings, environment="staging"))
+    monkeypatch.setattr(health, "has_limited_database_access", lambda connection: False)
+    assert client.get("/health/ready").status_code == 503
+    monkeypatch.setattr(health, "has_limited_database_access", lambda connection: True)
+    assert client.get("/health/ready").json() == {"status": "ready"}
