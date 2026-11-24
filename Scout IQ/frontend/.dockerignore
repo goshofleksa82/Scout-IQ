@@ -1,0 +1,15 @@
+node_modules
+dist
+.next
+.vinext
+.git
+.env*
+.dev.vars*
+.wrangler
+.sites-runtime
+.agents
+.codex
+work
+outputs
+*.zip
+*.tsbuildinfo

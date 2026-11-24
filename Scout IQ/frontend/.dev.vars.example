@@ -1,0 +1,2 @@
+# FastAPI origin; credentials and JWT signing keys belong in the backend only.
+SCOUTIQ_API_ORIGIN=http://127.0.0.1:8001
