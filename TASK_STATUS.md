@@ -131,7 +131,7 @@ Pre-implementation baseline, 24 November 2026. This matrix is dated so completed
 | 5 | Partial. Manual timestamped tags, category editing, notes, player/team references, JSON import/export and CSV export work. Custom key mappings, CSV import and formal generated match reports remain open. |
 | 6 | Partial. Video marks include normalized lines, arrows, circles and rectangles with single-mark undo. Formation board, movement animation, timed keyframes and full undo/redo remain open. |
 | 7 | Missing. Tracking validation protocol is documented. Interactive manual tracking and experimental model integration remain open. |
-| 8 | Partial. Earlier scouting reports, comparisons and watchlists still work. Evidence integration, report extensions and team recruitment stay open. |
+| 8 | Partial. Private prospects and report revision identity now work alongside the existing comparisons and watchlists. Evidence integration, PDF and team recruitment stay open. |
 | 9 | Partial. The archive and video workspaces have navigation, responsive controls and empty/loading/error states. Remaining workspaces stay open. |
 | 10 | Partial. Existing auth, secrets, rate limiting, backup and audit controls remain. Workspace isolation and subscriptions stay open. |
 | 11 | Partial. Required documentation is in the branch. Release-specific software notices, prior secret distribution and ownership confirmations remain open. |

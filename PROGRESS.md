@@ -41,3 +41,11 @@ The initial video workflow stores its project in the current browser tab until t
 - Hosted deployment and Docker execution remain open. The repository branch and data changes are local.
 
 The phases still open or partial are listed in [task status](TASK_STATUS.md). Release and ownership documentation is indexed by [the roadmap](DEVELOPMENT_ROADMAP.md).
+
+### Private prospects and report identity
+
+Registered scouts can create, search and edit their own unlisted prospects. The optional catalogue association is explicit. Reports select one subject, and a composite foreign key prevents linking a private prospect across owners. Every new report revision captures that player’s name, position and club. Earlier revisions can have no saved identity.
+
+Migration `20261124_0018` applied after a verified local backup. The development catalogue checksum and historical archive fingerprint match the pre-migration values. Schema drift and audit checks passed. The final backend suite passed **482 tests**, including snapshot retention, admin privacy, owner-constraint and input-validation checks. The frontend suite passed **33 tests**.
+
+Post-fix TypeScript checking and the production Worker build passed. A browser smoke test using an isolated test account created an unlisted player, saved a report, renamed the player and saved a second report revision. Opening revision one showed the original name. The test schema was removed after preview.

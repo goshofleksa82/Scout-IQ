@@ -17,10 +17,12 @@ import { recordFeature } from "../lib/product";
 export function ReportEditor({
   report,
   initialPlayer,
+  initialProspect,
   onCancel,
 }: {
   report?: Report;
   initialPlayer?: number;
+  initialProspect?: number;
   onCancel?: () => void;
 }) {
   const router = useRouter(),
@@ -30,9 +32,11 @@ export function ReportEditor({
     [search, setSearch] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const prospectId = report?.prospect_id || initialProspect;
+  const prospect = useResource<{ name: string; observed_club: string | null }>(prospectId ? `/prospects/${prospectId}` : null);
   const player = useResource<Player>(playerId ? `/players/${playerId}` : null),
     results = useResource<PlayerPage>(
-      !report
+      !report && !prospectId
         ? `/players/search${queryString({ name: search, page_size: 10, sort_by: "name" })}`
         : null,
     );
@@ -46,12 +50,13 @@ export function ReportEditor({
     setError("");
     setBusy(true);
     try {
-      if (!playerId) throw new Error("Choose the player you observed.");
+      if (!playerId && !prospectId) throw new Error("Choose the player you observed.");
+      if (!report && prospectId && !prospect.data) throw new Error("This prospect could not be loaded.");
       const body = {
         ...reportValues(values),
         ...(report
           ? { expected_version: report.version }
-          : { player_id: playerId }),
+          : prospectId ? { prospect_id: prospectId } : { player_id: playerId }),
       };
       const saved = await api<Report>(
         report ? `/reports/${report.id}` : "/reports",
@@ -88,7 +93,10 @@ export function ReportEditor({
             · {player.data.club}
           </p>
         ) : null}
-        {!report && (
+        {prospect.loading && <Loading />}
+        {prospect.error && <ErrorState message={prospect.error} retry={prospect.reload} />}
+        {prospect.data && <p>Private prospect · {prospect.data.name}{prospect.data.observed_club ? ` · ${prospect.data.observed_club}` : ""}</p>}
+        {!report && !prospectId && (
           <>
             <form
               className="search-row"
@@ -109,6 +117,7 @@ export function ReportEditor({
               />
               <button className="button secondary">Find player</button>
             </form>
+            <p><Link href="/prospects">Choose or add a private prospect</Link></p>
             <div className="report-player-options">
               {results.data?.players.map((p) => (
                 <button
@@ -204,7 +213,7 @@ export function ReportEditor({
           </p>
         )}
         <div className="report-actions">
-          <button className="button" disabled={busy || !player.data}>
+          <button className="button" disabled={busy || !(prospectId ? prospect.data : player.data)}>
             {busy ? "Saving…" : report ? "Save new revision" : "Create report"}
           </button>
           {onCancel ? (

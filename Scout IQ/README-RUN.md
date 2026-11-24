@@ -8,7 +8,7 @@ Verified with Python 3.13, Node 22.20 and PostgreSQL 18. The existing Windows ch
 
 For a new checkout, create a root Python virtual environment and install `backend/requirements-dev.txt`. Copy `backend/.env.example` to ignored `backend/.env`, set independent PostgreSQL application/test URLs and a random JWT signing secret. The test database must be named `scoutiq_test` and must be disposable. The application database must be separate. Provision the PostgreSQL `btree_gist` extension through the database owner where required.
 
-Back up an existing database before upgrades. In the existing checkout, revision `20261119_0017` is already applied; do not reset or reseed it. In a new target, run `python ops/migrate.py` from `backend` with the migration-owner environment configured. Normal server startup does not migrate the database.
+Back up an existing database before upgrades. In the existing checkout, revision `20261124_0018` is already applied; do not reset or reseed it. In a new target, run `python ops/migrate.py` from `backend` with the migration-owner environment configured. Normal server startup does not migrate the database.
 
 From `backend`, start the API:
 

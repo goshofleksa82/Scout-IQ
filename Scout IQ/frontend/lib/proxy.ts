@@ -12,6 +12,7 @@ const ALLOWED = new Set([
   "imports",
   "watchlists",
   "reports",
+  "prospects",
   "admin",
   "audit",
   "feedback",

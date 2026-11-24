@@ -207,3 +207,11 @@ These rate-limited public read endpoints return historical provider records unde
 | /players | Required q parameter, 2–80 characters. Searches source names and aliases, capped at 40. |
 | /players/{player_id}/seasons | Aggregated event counts per team and season. |
 | /matches/{match_id}/events | Filter by group (shot, pass or all), team_id, player_id and page. Returns 250 rows, available sides and attribution. |
+
+## Owner-private prospects
+
+GET /prospects lists the signed-in scout’s prospects. Parameters are q, page and page_size. POST /prospects creates one. GET and PUT /prospects/{prospect_id} read or replace the profile. A different user receives 404 even if their platform role is administrator.
+
+A profile has a name and optional observed position, club and age. Age requires its observation date. An optional catalogue_player_id must identify an existing profile and establishes an explicit link. The private prospect remains separate from the historical archive and application player catalogue.
+
+POST /reports accepts exactly one player_id or prospect_id. A report’s subject is fixed. Each save stores a subject snapshot with that revision. Existing revisions created before this migration can lack identity. The report detail and history endpoints return subject_snapshot accordingly.

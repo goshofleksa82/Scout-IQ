@@ -1,6 +1,6 @@
 from datetime import date,datetime
 from typing import Literal
-from pydantic import BaseModel,ConfigDict,Field
+from pydantic import BaseModel,ConfigDict,Field,model_validator
 
 
 class ReportValues(BaseModel):
@@ -17,7 +17,14 @@ class ReportValues(BaseModel):
 
 
 class ReportCreate(ReportValues):
-    player_id:int=Field(ge=1)
+    player_id: int | None = Field(default=None, ge=1)
+    prospect_id: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def exactly_one_subject(self):
+        if (self.player_id is None) == (self.prospect_id is None):
+            raise ValueError("Select one catalogue player or one private prospect")
+        return self
 
 
 class ReportEdit(ReportValues):
@@ -27,7 +34,9 @@ class ReportEdit(ReportValues):
 class ReportResponse(ReportValues):
     model_config=ConfigDict(from_attributes=True)
     id:int
-    player_id:int
+    player_id: int | None
+    prospect_id: int | None
+    subject_snapshot: dict | None = None
     author_id:int
     version:int
     created_at:datetime

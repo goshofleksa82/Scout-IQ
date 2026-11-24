@@ -184,6 +184,7 @@ from app.models.statistics import PlayerMatchStats
 from app.models.imports import ImportBatch, ImportIdentity
 from app.models.scoring import ScoringModel
 from app.models.watchlists import Watchlist,WatchlistItem
+from app.models.prospects import PrivateProspect
 from app.models.reports import ScoutingReport,ScoutingReportVersion
 from app.models.audit import AuditLog,DataQualityRun
 from app.models.product import ProductEvent,BetaFeedback

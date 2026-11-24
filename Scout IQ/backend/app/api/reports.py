@@ -24,7 +24,10 @@ def create(data:ReportCreate,user:User=Depends(get_current_user),db:Session=Depe
 
 @router.get('/{report_id}',response_model=ReportResponse)
 def detail(report_id:int,user:User=Depends(get_current_user),db:Session=Depends(get_db)):
-    return owned_report(db,user.id,report_id)
+    row = owned_report(db,user.id,report_id)
+    revision = db.get(ScoutingReportVersion, (row.id, row.version))
+    snapshot = revision.content.get("subject_snapshot") if revision else None
+    return ReportResponse.model_validate(row).model_copy(update={"subject_snapshot": snapshot})
 
 
 @router.put('/{report_id}',response_model=ReportResponse)
@@ -37,4 +40,4 @@ def history(report_id:int,page:int=Query(1,ge=1),page_size:int=Query(20,ge=1,le=
     owned_report(db,user.id,report_id)
     query=db.query(ScoutingReportVersion).filter(ScoutingReportVersion.report_id==report_id)
     total=query.count();rows=query.order_by(ScoutingReportVersion.version.desc()).offset((page-1)*page_size).limit(page_size).all()
-    return {'revisions':[{'version':row.version,'created_at':row.created_at,'content':row.content} for row in rows],'total':total,'page':page,'page_size':page_size,'total_pages':(total+page_size-1)//page_size}
+    return {'revisions':[{'version':row.version,'created_at':row.created_at,'content':{k:v for k,v in row.content.items() if k!='subject_snapshot'},'subject_snapshot':row.content.get('subject_snapshot')} for row in rows],'total':total,'page':page,'page_size':page_size,'total_pages':(total+page_size-1)//page_size}

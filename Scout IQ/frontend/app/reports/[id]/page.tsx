@@ -8,9 +8,9 @@ import { EmptyState, ErrorState, Loading } from "../../../components/ui";
 import { ReportEditor } from "../../../components/report-editor";
 import { ReportContent } from "../../../components/report-content";
 import { displayDate } from "../../../lib/analytics";
-import type { Report, ReportValues } from "../../../lib/workflows";
+import type { Report, ReportValues, SubjectSnapshot } from "../../../lib/workflows";
 interface History {
-  revisions: { version: number; created_at: string; content: ReportValues }[];
+  revisions: { version: number; created_at: string; content: ReportValues; subject_snapshot: SubjectSnapshot | null }[];
   total: number;
   total_pages: number;
 }
@@ -22,6 +22,7 @@ function Workspace() {
     [snapshot, setSnapshot] = useState<{
       version: number;
       content: ReportValues;
+      subject_snapshot: SubjectSnapshot | null;
     } | null>(null);
   useEffect(() => {
     setEditing(false);
@@ -43,15 +44,15 @@ function Workspace() {
       </EmptyState>
     );
   const r = report.data;
+  const subject = snapshot ? snapshot.subject_snapshot : r.subject_snapshot;
   return (
     <>
       <Link href="/reports" className="text-link">
         ← My reports
       </Link>
       <div className="report-topline">
-        <Link className="text-link" href={`/players/${r.player_id}`}>
-          Open player profile →
-        </Link>
+        {r.player_id ? <Link className="text-link" href={`/players/${r.player_id}`}>Open player profile</Link>
+          : <Link className="text-link" href="/prospects">Private prospects</Link>}
         <span className="muted">
           Revision {snapshot?.version || r.version} ·{" "}
           {snapshot
@@ -77,6 +78,8 @@ function Workspace() {
       ) : (
         <div className="workflow-grid">
           <section className="panel">
+            {subject ? <p><strong>{subject.name}</strong>{subject.position ? ` · ${subject.position}` : ""}{subject.club ? ` · ${subject.club}` : ""}</p>
+              : <p>Player identity was unavailable in this revision’s saved record.</p>}
             <ReportContent values={snapshot?.content || r} />
             {snapshot && (
               <button
@@ -103,7 +106,7 @@ function Workspace() {
                   key={row.version}
                   className={`history-row ${snapshot?.version === row.version ? "selected" : ""}`}
                   onClick={() =>
-                    setSnapshot({ version: row.version, content: row.content })
+                    setSnapshot({ version: row.version, content: row.content, subject_snapshot: row.subject_snapshot })
                   }
                 >
                   <strong>Revision {row.version}</strong>

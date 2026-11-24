@@ -1,6 +1,6 @@
 # ScoutIQ development roadmap
 
-Date: 19 November 2026. These milestones implement the new platform brief; they do not renumber the earlier Steps 26–50. **M0 and M1 are complete. M2 is the next proposed milestone.** [M1 implementation and test record](m1-implementation.md)
+Date: 19 November 2026. These milestones implement the new platform brief; they do not renumber the earlier Steps 26–50. **M0 and M1 are complete. M2 is implemented locally on the commercial development branch.** [M1 implementation and test record](m1-implementation.md)
 
 ## Sequence and estimates
 
@@ -10,7 +10,7 @@ Estimates assume one experienced engineer, seven focused engineering hours per d
 | --- | --- | --- | --- | --- |
 | M0 | Baseline, public competitor research and seven planning documents | Delivered in this audit | Existing source and disposable test DB | Complete |
 | M1 | Security and data-integrity baseline | 4–7 days / 28–49 h | Approved on 19 November 2026 | **Complete locally** |
-| M2 | Private prospects and reliable report-subject history | 5–8 days / 35–56 h | M1; subject-schema approval | Planned |
+| M2 | Private prospects and reliable report-subject history | 5–8 days / 35–56 h | M1 | Complete locally |
 | M3 | Professional report templates and revision-specific PDF | 5–8 days / 35–56 h | M2; renderer/font review | Planned |
 | M4 | Personal recruitment tracking, shortlist and useful dashboard | 5–8 days / 35–56 h | M2/M3; workflow approval | Planned |
 | M5 | Professional UI, external-pilot readiness and task validation | 6–10 days / 42–70 h | M1–M4; legal/account/hosting decisions | Planned; hosted work deferred |
@@ -64,7 +64,7 @@ Files/models: new private-prospect model/schema/service/router, `app/models/repo
 
 Acceptance: owner can create/search/edit a minimal private prospect; another owner and a global admin cannot read it through product APIs; arbitrary cross-owner report links are rejected. Reports target exactly one catalogue player or owned prospect. Existing report APIs and rows remain valid. New revision identity snapshots survive later subject edits; historical missing snapshots are labeled honestly. Explicit optional catalogue linking never auto-merges names. Test constraints, authorization, stale writes, migration upgrade and original-data preservation.
 
-Verification/result: run focused prospect/report tests, full backend regression, frontend tests/typecheck/build and the create-prospect→report journey. Record actual results and update this roadmap before M3. Status: planned, no models added.
+Results: added the private prospect schema, owner-scoped routes and report revision identity. Local migration 20261124_0018 and 482 backend tests passed. See the repository-root [progress record](../../PROGRESS.md).
 
 ## Milestone M3: professional reports and PDF
 

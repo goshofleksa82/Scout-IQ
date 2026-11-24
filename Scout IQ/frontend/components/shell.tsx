@@ -49,6 +49,7 @@ export function Shell({
         ...links.slice(0, 4),
         { href: "/watchlists", name: "My watchlists", icon: Bookmark },
         { href: "/reports", name: "My reports", icon: FileText },
+        { href: "/prospects", name: "Private prospects", icon: Compass },
         { href: "/feedback", name: "Beta feedback", icon: BookOpen },
         ...links.slice(4),
       ]

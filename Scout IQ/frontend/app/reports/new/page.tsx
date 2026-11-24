@@ -7,7 +7,8 @@ import { ReportEditor } from "../../../components/report-editor";
 import { Loading } from "../../../components/ui";
 function Create() {
   const params = useSearchParams(),
-    player = Number(params.get("player"));
+    player = Number(params.get("player")),
+    prospect = Number(params.get("prospect"));
   return (
     <>
       <Link className="text-link" href="/reports">
@@ -21,6 +22,7 @@ function Create() {
         </div>
       </div>
       <ReportEditor
+        initialProspect={Number.isSafeInteger(prospect) && prospect > 0 ? prospect : undefined}
         initialPlayer={
           Number.isSafeInteger(player) && player > 0 ? player : undefined
         }

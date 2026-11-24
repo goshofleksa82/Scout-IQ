@@ -6,7 +6,7 @@ from app.core.config import settings
 from app.core.operations import OperationalMiddleware
 from app.api import health
 from app.api import product
-from app.api import clubs, football_archive
+from app.api import clubs, football_archive, prospects
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
@@ -25,6 +25,7 @@ def create_app():
     application.include_router(analytics.router)
     application.include_router(watchlists.router)
     application.include_router(reports.router)
+    application.include_router(prospects.router)
     application.include_router(admin_data.router)
     application.include_router(health.router)
     application.include_router(product.router)

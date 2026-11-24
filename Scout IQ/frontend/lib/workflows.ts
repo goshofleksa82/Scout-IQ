@@ -46,9 +46,12 @@ export interface ReportValues {
   summary: string;
   recommendation: string;
 }
+export type SubjectSnapshot = { name: string; position: string | null; club: string | null; kind: "catalogue" | "prospect" };
 export interface Report extends ReportValues {
   id: number;
-  player_id: number;
+  player_id: number | null;
+  prospect_id: number | null;
+  subject_snapshot: SubjectSnapshot | null;
   author_id: number;
   version: number;
   created_at: string;
