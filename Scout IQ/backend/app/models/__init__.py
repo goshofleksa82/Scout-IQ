@@ -187,3 +187,4 @@ from app.models.watchlists import Watchlist,WatchlistItem
 from app.models.reports import ScoutingReport,ScoutingReportVersion
 from app.models.audit import AuditLog,DataQualityRun
 from app.models.product import ProductEvent,BetaFeedback
+from app.models.rate_limits import RateLimitBucket

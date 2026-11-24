@@ -1,6 +1,6 @@
 # ScoutIQ staging operations
 
-Status: engineering through Step 50 is implemented and tested (449 backend and 25 frontend tests). Step 49 infrastructure is prepared; hosted deployment is deferred at the user's request. The hosting budget is free only. No paid resources have been created. Real beta recruitment and feedback remain launch activities after hosting is selected.
+Status: engineering through Step 50 plus club intelligence is implemented and tested (462 backend and 30 frontend tests). Step 49 infrastructure is prepared; hosted deployment is deferred at the user's request. The hosting budget is free only. No paid resources have been created. Real beta recruitment and feedback remain launch activities after hosting is selected.
 
 ## Intended hosted layout
 
@@ -44,7 +44,7 @@ python ops/database_backup.py --output /secure/restore-drills --restore-into
 
 For a drill, provision an empty separate database named `scoutiq_restore_*` and set its URL as `RESTORE_DATABASE_URL`. The tool refuses other names, the source target, or any target with existing public tables. It never issues DROP or `--clean`. It exports a single consistent snapshot for pg_dump and the verification manifest, restores in one transaction, and compares schema revision, key table counts and the original player fields' digest.
 
-The final local drill on 16 November 2026 restored revision `20261116_0015`, all five original players and the original player-field digest `2d6813cfa010b2c54386ef40c278e67e4692e76c946b77713a63735bfea3536d` into a separate scratch database. Development records and their ID sequence remained unchanged.
+The final local drill on 17 November 2026 restored revision `20261117_0016`, all 520 players, 380 matches and 10,277 player-stat records into a new separate scratch database. The full player-field digest and key table counts match the source. The original five records separately retain digest `2d6813cfa010b2c54386ef40c278e67e4692e76c946b77713a63735bfea3536d`. The licensed append advanced IDs normally without changing existing rows.
 
 Before beta, configure daily provider backups plus encrypted offsite retention, document who can restore, choose retention and recovery targets, and run an actual hosted restore drill. No offsite destination or schedule is active yet. Protect backups as private account and report data. Do not put dumps in Git or a public Site archive.
 
@@ -61,3 +61,10 @@ For an incident: restrict staging access, inspect request IDs and readiness, con
 `.github/workflows/verify.yml` runs backend regression/migration tests with disposable PostgreSQL, frontend tests/typechecking/build, and both Docker builds. It is prepared but has not run on a connected Git hosting service. Configure the chosen provider to deploy only the reviewed branch after these checks pass. Maintain separate production and staging databases, JWT secrets and Site runtime origins.
 
 Primary references used: [Docker startup dependencies](https://docs.docker.com/compose/how-tos/startup-order/), [PostgreSQL pg_restore](https://www.postgresql.org/docs/current/app-pgrestore.html).
+
+
+## M1 rate limits
+
+Revision `20261119_0017` adds shared PostgreSQL counters. Reapply the runtime table grants after upgrading a separately provisioned environment. Account and analytics quotas are configurable in the backend environment. HTTP 429 includes the retry delay in seconds. Expired counters stop applying at the window boundary and are pruned during requests. An operator can remove dormant expired counters with `DELETE FROM rate_limit_buckets WHERE expires_at <= EXTRACT(EPOCH FROM now())`.
+
+Use the socket peer by default. For an ingress that replaces untrusted forwarding headers with validated client addresses, set `FORWARDED_ALLOW_IPS` to that ingress's addresses. Users behind the same Worker or NAT share the anonymous peer quota when the client address cannot be verified. See [M1 verification](../docs/m1-implementation.md).

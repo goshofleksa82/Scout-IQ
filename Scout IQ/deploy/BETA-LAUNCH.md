@@ -6,13 +6,13 @@ Independent football scouts and analysts at small clubs or agencies who already 
 
 ## MVP scope
 
-Include authenticated accounts, player discovery, historical/season profiles, transparent rates and scores, compatible comparisons, private watchlists, revisioned reports, source/quality review, and structured feedback. The first beta does not include payments, automated recruitment decisions, live data feeds, video hosting, club-wide sharing, or claims of predictive player quality.
+Include authenticated accounts, player discovery, historical/season profiles, club results/squads/competition context, transparent rates and scores, compatible player and club comparisons, private watchlists, revisioned reports, source/quality review, and structured feedback. The first beta does not include payments, automated recruitment decisions, live data feeds, video hosting, club-wide sharing, or claims of predictive player quality.
 
 The landing page is `/welcome` and the guest home page. New account registration leads to `/onboarding`; existing accounts can reopen orientation from account settings. `/feedback` collects structured category, feature, usefulness rating, a task description and optional follow-up preference. `/admin/beta` supports review status and priority.
 
 ## Demonstration evidence
 
-The bundled CC BY 4.0 historical subset and its guarded loader are in `backend/demo`. It contains 42 players, 12 national teams, 13 matches and 195 appearance records from France/Croatia at the 2018 World Cup. Ages are at 15 July 2018. Two unreconstructable late-substitution samples are omitted; tackles/progressive actions are unknown. Preserve attribution and the transformation manifest. Existing development records are not redistributed or automatically relicensed.
+The default club showcase in `backend/demo` contains 515 historical players, 20 professional clubs, 380 final results and 10,277 validated appearance-stat records from England 2017–18 under CC BY 4.0. Ages are at 13 May 2018, with 166 omitted stat samples and preserved roster coverage. Club labels are historical observations, not current contracts. The optional France/Croatia World Cup subset remains available separately. Preserve both datasets' attribution, manifests and missing-metric limitations. Original development records are not redistributed or automatically relicensed.
 
 ## Readiness before invitations
 
@@ -35,7 +35,7 @@ Use `beta-testers-template.csv` as an empty tracker. Obtain permission and the a
 
 1. Ask the tester to describe their current scouting workflow and the last decision for which they needed evidence.
 2. Give a position/age brief. Ask them to find a candidate, explain the season/source/minutes shown, and identify one missing measurement.
-3. Compare two compatible players. Ask what a percentile means, why an axis might be absent, and what the score does not establish.
+3. Compare two compatible players. Optionally open a club, inspect observed squads/results and compare two clubs in the same season/source/competition. Ask what a percentile means, why an axis might be absent, and what the score does not establish.
 4. Create a private watchlist and add a candidate. Write an observation report, edit it, and locate the earlier revision.
 5. Ask for a usefulness rating and the most important blocked task. Submit category/feature/rating/task details through `/feedback`, or capture the same fields in the interview notes.
 

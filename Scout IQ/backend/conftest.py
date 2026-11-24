@@ -123,6 +123,8 @@ def zero_minute_player(seed_test_players):
 @pytest.fixture(scope='function')
 def client(setup_test_database):
     original_overrides = app.dependency_overrides.copy()
+    from app.core.rate_limits import get_rate_db
+    app.dependency_overrides[get_rate_db] = override_get_db
     app.dependency_overrides[get_db] = override_get_db
     try:
         with TestClient(app) as test_client:

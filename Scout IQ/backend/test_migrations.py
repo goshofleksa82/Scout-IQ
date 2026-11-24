@@ -67,6 +67,17 @@ def test_empty_database_upgrade_matches_models(migration_db):
     command.upgrade(config, "head")  # Already-current databases are a no-op.
 
 
+def test_club_result_migration_keeps_unknown_results_and_existing_import_authors(migration_db):
+    connection,config=migration_db
+    command.upgrade(config,'20261116_0015')
+    command.upgrade(config,'head')
+    columns={c['name']:c for c in inspect(connection).get_columns('matches')}
+    assert columns['home_score']['nullable'] and columns['away_score']['nullable']
+    assert {c['name']:c for c in inspect(connection).get_columns('import_batches')}['user_id']['nullable']
+    assert 'ck_match_result' in {c['name'] for c in inspect(connection).get_check_constraints('matches')}
+    command.check(config)
+
+
 def test_existing_players_survive_stamp_upgrade_and_users_rollback(migration_db):
     connection, config = migration_db
     # Simulate the actual legacy schema: players exist without Alembic history.

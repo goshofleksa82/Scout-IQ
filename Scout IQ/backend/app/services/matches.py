@@ -1,6 +1,6 @@
 from datetime import timezone
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_,func, or_, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.models import Club, Competition, Match, MatchEvent, MatchParticipant, Membership, Player, PlayerMatchStats, Season
 from app.services.entities import required
@@ -30,6 +30,20 @@ def create_match(db, data):
     return commit(db, Match(**data.model_dump()))
 
 
+def locked_match(db,match_id):
+    row=db.scalar(select(Match).where(Match.id==match_id).with_for_update().execution_options(populate_existing=True))
+    if row is None: raise HTTPException(status_code=404,detail='Match not found')
+    return row
+
+
+def validate_final_result(db,match,home_score,away_score):
+    scores={match.home_club_id:home_score,match.away_club_id:away_score}
+    stats=select(MatchParticipant.club_id,func.sum(PlayerMatchStats.goals)).select_from(PlayerMatchStats).join(MatchParticipant,and_(MatchParticipant.match_id==PlayerMatchStats.match_id,MatchParticipant.player_id==PlayerMatchStats.player_id)).where(PlayerMatchStats.match_id==match.id).group_by(MatchParticipant.club_id)
+    events=select(MatchParticipant.club_id,func.count()).select_from(MatchEvent).join(MatchParticipant,and_(MatchParticipant.match_id==MatchEvent.match_id,MatchParticipant.player_id==MatchEvent.player_id)).where(MatchEvent.match_id==match.id,MatchEvent.event_type=='goal').group_by(MatchParticipant.club_id)
+    for club,known in [*db.execute(stats),*db.execute(events)]:
+        if known>scores[club]: raise HTTPException(status_code=400,detail='Final scores cannot be below recorded player goals or goal events')
+
+
 def add_participant(db, match_id, data):
     match = required(db, Match, match_id)
     required(db, Player, data.player_id)
@@ -45,12 +59,16 @@ def add_participant(db, match_id, data):
 
 
 def add_event(db, match_id, data):
-    match = required(db, Match, match_id)
+    match = locked_match(db, match_id)
     participant = db.get(MatchParticipant, (match_id, data.player_id))
     if participant is None: raise HTTPException(status_code=400, detail='Player is not a registered participant')
     if match.status == 'scheduled': raise HTTPException(status_code=400, detail='Scheduled matches cannot have recorded events')
     if data.minute > match.duration_minutes: raise HTTPException(status_code=400, detail='Event minute exceeds match duration')
     if data.event_type in {'goal','assist'}:
+        if data.event_type=='goal' and match.home_score is not None:
+            score=match.home_score if participant.club_id==match.home_club_id else match.away_score
+            known=db.scalar(select(func.count()).select_from(MatchEvent).join(MatchParticipant,and_(MatchParticipant.match_id==MatchEvent.match_id,MatchParticipant.player_id==MatchEvent.player_id)).where(MatchEvent.match_id==match_id,MatchParticipant.club_id==participant.club_id,MatchEvent.event_type=='goal'))
+            if known+1>score: raise HTTPException(status_code=400,detail='Goal events cannot exceed the recorded final score')
         stats = db.scalar(select(PlayerMatchStats).where(PlayerMatchStats.match_id==match_id,PlayerMatchStats.player_id==data.player_id))
         if stats is not None:
             count = db.scalar(select(func.count()).select_from(MatchEvent).where(MatchEvent.match_id==match_id,MatchEvent.player_id==data.player_id,MatchEvent.event_type==data.event_type))

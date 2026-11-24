@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.rate_limits import get_rate_db, limit_account
 from app.models import User
 from app.services.sessions import (COOKIE_NAME, InvalidRefresh, check_origin, clear_refresh_cookie,
                       issue_session, logout_session, rotate_session, set_refresh_cookie)
@@ -62,8 +63,11 @@ async def safe_validation_error(request: Request, exc: RequestValidationError):
 )
 def register(
     data: UserCreate,
+    request: Request,
+    rate_db: Session = Depends(get_rate_db),
     db: Session = Depends(get_db)
 ):
+    limit_account(rate_db, request, "register", data.username)
     username = data.username
     email = str(data.email)
 
@@ -125,9 +129,11 @@ def login(
     data: LoginRequest,
     request: Request,
     response: Response,
+    rate_db: Session = Depends(get_rate_db),
     db: Session = Depends(get_db)
 ):
     check_origin(request)
+    limit_account(rate_db, request, "login", data.username)
     try:
         user = db.query(User).filter(
             User.username == data.username
@@ -181,8 +187,10 @@ def get_me(
 
 
 @router.post("/refresh", response_model=TokenResponse)
-def refresh(request: Request, response: Response, db: Session = Depends(get_db)):
+def refresh(request: Request, response: Response, db: Session = Depends(get_db),
+            rate_db: Session = Depends(get_rate_db)):
     check_origin(request)
+    limit_account(rate_db, request, "refresh")
     try:
         user_id, version, raw = rotate_session(db, request.cookies.get(COOKIE_NAME, ""))
     except InvalidRefresh:

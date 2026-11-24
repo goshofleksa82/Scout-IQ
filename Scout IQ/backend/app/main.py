@@ -6,6 +6,7 @@ from app.core.config import settings
 from app.core.operations import OperationalMiddleware
 from app.api import health
 from app.api import product
+from app.api import clubs
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
@@ -27,6 +28,7 @@ def create_app():
     application.include_router(admin_data.router)
     application.include_router(health.router)
     application.include_router(product.router)
+    application.include_router(clubs.router)
     application.add_middleware(CORSMiddleware,allow_origins=list(settings.allowed_origins),allow_credentials=True,allow_methods=['GET','POST','PATCH','PUT','DELETE','OPTIONS'],allow_headers=['Authorization','Content-Type'],expose_headers=['X-Request-ID'])
     if settings.enforce_https: application.add_middleware(HTTPSRedirectMiddleware)
     application.add_middleware(TrustedHostMiddleware,allowed_hosts=list(settings.allowed_hosts))

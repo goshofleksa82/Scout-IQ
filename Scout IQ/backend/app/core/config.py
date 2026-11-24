@@ -18,6 +18,10 @@ class Settings:
     allowed_origins: tuple[str, ...]
     allowed_hosts: tuple[str, ...] = ('127.0.0.1','localhost','testserver')
     enforce_https: bool = False
+    login_limit: int = 12
+    register_limit: int = 10
+    refresh_limit: int = 120
+    analytics_limit: int = 240
 
 
 def load_settings():
@@ -52,7 +56,18 @@ def load_settings():
     if not hosts or any('*' in host or '/' in host or ':' in host for host in hosts): raise RuntimeError('ALLOWED_HOSTS must list explicit hostnames')
     enforce=os.getenv('ENFORCE_HTTPS','false').lower()
     if enforce not in {'true','false'}: raise RuntimeError('ENFORCE_HTTPS must be true or false')
-    return Settings(database_url, secret, algorithm, access, refresh, environment, origins,hosts,enforce=='true')
+    limits = {}
+    for action in ('login', 'register', 'refresh', 'analytics'):
+        name = action + '_limit'
+        try:
+            limit = int(os.getenv('RATE_LIMIT_' + action.upper(), getattr(Settings, name)))
+        except ValueError:
+            raise RuntimeError('Invalid rate limit for ' + action) from None
+        if not 1 <= limit <= 100000:
+            raise RuntimeError('Invalid rate limit for ' + action)
+        limits[name] = limit
+    return Settings(database_url, secret, algorithm, access, refresh, environment, origins,
+                    hosts, enforce == 'true', **limits)
 
 
 settings = load_settings()

@@ -1,0 +1,44 @@
+{
+  "dataset_sha256": "fdd165168321787cc1c0ae04dde229710d643618f9987d7b2eabc269ba92ed6e",
+  "counts": {
+    "clubs": 20,
+    "players": 515,
+    "memberships": 529,
+    "matches": 380,
+    "roster": 10443,
+    "statistics": 10277,
+    "omitted": 166
+  },
+  "validation": {
+    "events_read": 643150,
+    "known_player_goal_fields_checked": 5000,
+    "all_statistics_pass_schema_validation": true,
+    "all_results_from_source_match_scores": true
+  },
+  "source_files": [
+    {
+      "article_doi": "10.6084/m9.figshare.7765196.v3",
+      "name": "players.json",
+      "download_url": "https://ndownloader.figshare.com/files/15073721",
+      "md5": "f28ddf6326281efeda6488b2169f5609"
+    },
+    {
+      "article_doi": "10.6084/m9.figshare.7765310.v3",
+      "name": "teams.json",
+      "download_url": "https://ndownloader.figshare.com/files/15073697",
+      "md5": "1381ff9449f21105090729cf0e086b5b"
+    },
+    {
+      "article_doi": "10.6084/m9.figshare.7770599.v1",
+      "name": "events.zip",
+      "download_url": "https://ndownloader.figshare.com/files/14464685",
+      "md5": "7c20e8647e7eda58d7838a0c7b1ec6ab"
+    },
+    {
+      "article_doi": "10.6084/m9.figshare.7770422.v1",
+      "name": "matches.zip",
+      "download_url": "https://ndownloader.figshare.com/files/14464622",
+      "md5": "51d80beb17480919f69a53a0152c2d71"
+    }
+  ]
+}

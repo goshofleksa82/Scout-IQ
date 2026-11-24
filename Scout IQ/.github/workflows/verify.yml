@@ -26,6 +26,10 @@ jobs:
         with: {python-version: '3.13'}
       - run: pip install -r requirements-dev.txt
       - run: python -c "import secrets,os; open(os.environ['GITHUB_ENV'],'a').write('JWT_SECRET_KEY='+secrets.token_urlsafe(48)+'\n')"
+      - name: Audit installed Python dependencies
+        run: |
+          python -m pip freeze --local > "$RUNNER_TEMP/scoutiq-python.txt"
+          pipx run pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/scoutiq-python.txt"
       - run: pytest -q
       - run: docker build -t scoutiq-api-check .
   frontend:
@@ -37,5 +41,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '22'}
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm run typecheck && npm test && npm run build
       - run: docker build -t scoutiq-frontend-check .

@@ -1,10 +1,23 @@
 # ScoutIQ backend
 
-Engineering through Step 50 is implemented and verified with 449 backend tests.
+Engineering through Step 50 plus club intelligence is implemented and verified with 462 backend tests.
 Hosted deployment is deferred, and real-user beta activities remain pending.
 See `../README-RUN.md` and `../deploy` for setup, operations and launch materials.
 Public player analytics accompany authenticated private scouting work and
 administrator-only data management.
+
+Club intelligence adds `/club-directory`, `/analytics/clubs/{id}` and
+`/analytics/competitions/{id}/table`. Results use recorded nullable final scores;
+missing scores are excluded rather than interpreted as 0–0. Club player evidence
+uses MatchParticipant.club_id, preserving historical attribution across transfers.
+`PUT /matches/{id}/result` is admin-only; match-row locking serializes score, goal
+event and stat changes that must not contradict an existing final result. Original
+player and club-list response contracts remain available.
+
+Migration `20261117_0016` adds final scores and permits explicitly attributed local
+operator imports without fabricating a user account. The HTTP import endpoints
+still require administrators. The licensed England 2017–18 showcase and append-only
+operator loader are documented in `demo/README.md`.
 
 Step 26 adds `/auth/refresh` and `/auth/logout`. Login keeps its existing JSON
 response and sets a rotating HttpOnly refresh cookie scoped to `/auth`. Only a

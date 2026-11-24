@@ -1,21 +1,72 @@
 from fastapi import HTTPException
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, select, tuple_
 from app.models import ImportBatch, Match, MatchEvent, MatchParticipant, Player, PlayerMatchStats, Season
 from app.services.entities import required
-from app.services.matches import commit
+from app.services.matches import commit,locked_match
 
 METRICS = ('minutes_played','goals','assists','shots','passes_attempted','passes_completed','tackles','progressive_passes','progressive_carries')
 
 
+def validate_statistics(db, matches, rows, *, replacing=None):
+    """Validate an ordered set of new rows while their parent matches are locked."""
+    if not rows:
+        return []
+    pairs = {(match_id, player_id) for _, player_id, match_id, _ in rows}
+    participants = {
+        (match_id, player_id): club_id
+        for match_id, player_id, club_id in db.execute(
+            select(MatchParticipant.match_id, MatchParticipant.player_id, MatchParticipant.club_id)
+            .where(tuple_(MatchParticipant.match_id, MatchParticipant.player_id).in_(pairs))
+        )
+    }
+    event_counts = {
+        (match_id, player_id, event): count
+        for match_id, player_id, event, count in db.execute(
+            select(MatchEvent.match_id, MatchEvent.player_id, MatchEvent.event_type, func.count())
+            .where(tuple_(MatchEvent.match_id, MatchEvent.player_id).in_(pairs),
+                   MatchEvent.event_type.in_(('goal', 'assist')))
+            .group_by(MatchEvent.match_id, MatchEvent.player_id, MatchEvent.event_type)
+        )
+    }
+    stat_totals = (
+        select(PlayerMatchStats.match_id, MatchParticipant.club_id, func.sum(PlayerMatchStats.goals))
+        .join(MatchParticipant, (MatchParticipant.match_id == PlayerMatchStats.match_id)
+              & (MatchParticipant.player_id == PlayerMatchStats.player_id))
+        .where(PlayerMatchStats.match_id.in_([m.id for m in matches.values() if m.home_score is not None]))
+        .group_by(PlayerMatchStats.match_id, MatchParticipant.club_id)
+    )
+    if replacing is not None:  # Single-record service may replace an existing player's row.
+        stat_totals = stat_totals.where(PlayerMatchStats.player_id != replacing)
+    totals = {(mid, club): goals for mid, club, goals in db.execute(stat_totals)}
+    errors = []
+    for line, player_id, match_id, item in rows:
+        match = matches.get(match_id)
+        club = participants.get((match_id, player_id))
+        if match is None or club is None:
+            message = 'Player is not a registered participant'
+        elif match.status == 'scheduled':
+            message = 'Scheduled matches cannot have recorded statistics'
+        elif item.minutes_played > match.duration_minutes + 30:
+            message = 'Playing time exceeds match duration and stoppage allowance'
+        elif any(getattr(item, metric) < event_counts.get((match_id, player_id, event), 0)
+                 for metric, event in (('goals', 'goal'), ('assists', 'assist'))):
+            message = 'Statistics cannot be lower than recorded match events'
+        else:
+            key = (match_id, club)
+            totals[key] = totals.get(key, 0) + item.goals
+            score = match.home_score if club == match.home_club_id else match.away_score
+            if score is None or totals[key] <= score:
+                continue
+            message = 'Player goal totals cannot exceed the recorded final score'
+        errors.append({'line': line, 'message': message})
+    return errors
+
+
 def save_statistics(db, match_id, player_id, data, replace=False):
-    match = required(db,Match,match_id)
-    if db.get(MatchParticipant,(match_id,player_id)) is None:
-        raise HTTPException(status_code=400,detail='Player is not a registered participant')
-    if match.status == 'scheduled': raise HTTPException(status_code=400,detail='Scheduled matches cannot have recorded statistics')
-    if data.minutes_played > match.duration_minutes+30: raise HTTPException(status_code=400,detail='Playing time exceeds match duration and stoppage allowance')
-    for kind, value in (('goal',data.goals),('assist',data.assists)):
-        recorded = db.scalar(select(func.count()).select_from(MatchEvent).where(MatchEvent.match_id==match_id,MatchEvent.player_id==player_id,MatchEvent.event_type==kind))
-        if value < recorded: raise HTTPException(status_code=400,detail='Statistics cannot be lower than recorded match events')
+    match = locked_match(db, match_id)
+    errors = validate_statistics(db, {match.id: match}, [(1, player_id, match_id, data)], replacing=player_id)
+    if errors:
+        raise HTTPException(status_code=400, detail=errors[0]['message'])
     existing = db.scalar(select(PlayerMatchStats).where(PlayerMatchStats.match_id==match_id,PlayerMatchStats.player_id==player_id))
     if replace and existing is None: raise HTTPException(status_code=404,detail='Player match statistics not found')
     if not replace and existing is not None: raise HTTPException(status_code=409,detail='Player match statistics already recorded')

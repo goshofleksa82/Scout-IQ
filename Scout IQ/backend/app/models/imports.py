@@ -8,7 +8,7 @@ from app.models import Base
 class ImportBatch(Base):
     __tablename__='import_batches'
     id: Mapped[int]=mapped_column(Identity(),primary_key=True)
-    user_id: Mapped[int]=mapped_column(ForeignKey('users.id',ondelete='RESTRICT'),index=True)
+    user_id: Mapped[int | None]=mapped_column(ForeignKey('users.id',ondelete='RESTRICT'),index=True)
     kind: Mapped[str]=mapped_column(String(20))
     source: Mapped[str]=mapped_column(String(255))
     rights_basis: Mapped[str]=mapped_column(String(255))

@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from app.core.database import get_db
+from app.core.rate_limits import limit_analytics
 from app.services.advanced_metrics import advanced_metrics
 from typing import Literal
 from app.services.rankings import rank_peers
@@ -14,7 +15,7 @@ from app.services.entities import required
 from sqlalchemy import func
 from app.models import Player,PlayerMatchStats,ImportBatch,Match
 
-router=APIRouter(prefix='/analytics',tags=['Analytics'])
+router=APIRouter(dependencies=[Depends(limit_analytics)],prefix='/analytics',tags=['Analytics'])
 
 
 @router.get('/players/{player_id}/provenance')

@@ -6,10 +6,11 @@ import json
 from datetime import timezone
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import func, insert, select, tuple_
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from app.models import Club, Competition, ImportBatch, ImportIdentity, Match, MatchEvent, MatchParticipant, Player, PlayerMatchStats, Season
+from app.models import Club, Competition, ImportBatch, ImportIdentity, Match, Player, PlayerMatchStats, Season
+from app.services.statistics import validate_statistics
 from app.schemas.imports import ImportPlayer, ImportMatch, ImportStatistics
 
 REGISTRY={'players':(ImportPlayer,Player),'matches':(ImportMatch,Match),'player-stats':(ImportStatistics,PlayerMatchStats)}
@@ -44,7 +45,7 @@ def parse_csv(raw, schema):
     return total,valid,errors
 
 
-def _validate_references(db,kind,records):
+def _validate_references(db,kind,records,matches):
     errors=[]
     if kind=='players':
         ids={item.club_id for _,item,_ in records if item.club_id is not None}
@@ -64,18 +65,8 @@ def _validate_references(db,kind,records):
             elif not season.starts_on<=item.kickoff_at.astimezone(timezone.utc).date()<=season.ends_on:
                 errors.append({'line':line,'message':'Match date is outside its season'})
     else:
-        pairs={(item.match_id,item.player_id) for _,item,_ in records}
-        participants=set(db.execute(select(MatchParticipant.match_id,MatchParticipant.player_id).where(tuple_(MatchParticipant.match_id,MatchParticipant.player_id).in_(pairs))).all())
-        matches={row.id:row for row in db.scalars(select(Match).where(Match.id.in_({pair[0] for pair in pairs})))}
-        counts={(match,player,kind):count for match,player,kind,count in db.execute(select(MatchEvent.match_id,MatchEvent.player_id,MatchEvent.event_type,func.count()).where(tuple_(MatchEvent.match_id,MatchEvent.player_id).in_(pairs)).group_by(MatchEvent.match_id,MatchEvent.player_id,MatchEvent.event_type))}
-        for line,item,_ in records:
-            match=matches.get(item.match_id)
-            if (item.match_id,item.player_id) not in participants or match is None:
-                errors.append({'line':line,'message':'Player is not a registered match participant'})
-            elif match.status=='scheduled' or item.minutes_played>match.duration_minutes+30:
-                errors.append({'line':line,'message':'Invalid match status or playing time'})
-            elif item.goals<counts.get((item.match_id,item.player_id,'goal'),0) or item.assists<counts.get((item.match_id,item.player_id,'assist'),0):
-                errors.append({'line':line,'message':'Statistics contradict recorded match events'})
+        rows = [(line, item.player_id, item.match_id, item) for line, item, _ in records]
+        errors.extend(validate_statistics(db, matches, rows))
     return errors
 
 
@@ -111,6 +102,12 @@ def import_csv(db,user_id,kind,source,rights_basis,raw):
     total,records,errors=parse_csv(raw,schema)
     key=source.casefold()
     external_ids=[item.external_id for _,item,_ in records]
+    # Serialize with ordinary stats, result writers and other CSVs before deduplication.
+    matches = {}
+    if kind == 'player-stats':
+        ids = {item.match_id for _, item, _ in records}
+        locked = select(Match).where(Match.id.in_(ids)).order_by(Match.id).with_for_update()
+        matches = {row.id: row for row in db.scalars(locked.execution_options(populate_existing=True))}
     known={row.external_id:row for row in db.scalars(select(ImportIdentity).where(ImportIdentity.source==key,ImportIdentity.kind==kind,ImportIdentity.external_id.in_(external_ids)))}
     targets=set(db.scalars(select(model.id).where(model.id.in_([row.record_id for row in known.values()])))) if known else set()
     seen={}; pending=[]; skipped=0
@@ -124,7 +121,7 @@ def import_csv(db,user_id,kind,source,rights_basis,raw):
         elif existing is not None or previous is not None: skipped+=1
         else: pending.append((line,item,fingerprint))
         seen[item.external_id]=fingerprint
-    errors.extend(_validate_references(db,kind,pending))
+    errors.extend(_validate_references(db,kind,pending,matches))
     batch=ImportBatch(user_id=user_id,kind=kind,source=source,rights_basis=rights_basis,status='rejected')
     report={'total_rows':total,'inserted':0,'skipped':skipped,'failed':len(errors),'errors':errors[:100]}
     if errors: return _report(db,batch,report,'rejected'),422

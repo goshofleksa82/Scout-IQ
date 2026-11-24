@@ -1,5 +1,6 @@
 """ScoutIQ API: database-backed endpoints with Pydantic response validation."""
 from fastapi import Depends, APIRouter, HTTPException, Query, status
+from app.core.rate_limits import limit_analytics
 from app.repositories.pagination import paginate
 from typing import Annotated
 from app.repositories.players import search_players as query_players
@@ -53,7 +54,7 @@ def search_players(filters: Annotated[PlayerSearch, Query()], db: Session = Depe
     return query_players(db, filters)
 
 
-@router.get('/players/filter', response_model=list[PlayerResponse])
+@router.get('/players/filter', dependencies=[Depends(limit_analytics)], response_model=list[PlayerResponse])
 def filter_players(
     position: str | None = None,
     club: str | None = None,
@@ -79,7 +80,7 @@ def filter_players(
     return query.order_by(Player.id).all()
 
 
-@router.get('/players/sort', response_model=list[PlayerResponse])
+@router.get('/players/sort', dependencies=[Depends(limit_analytics)], response_model=list[PlayerResponse])
 def sort_players(sort_by: str = 'goals', order: str = 'desc', db: Session = Depends(get_db)):
     allowed = {'goals': Player.goals, 'assists': Player.assists, 'age': Player.age}
     if sort_by not in allowed:
@@ -95,7 +96,7 @@ def sort_players(sort_by: str = 'goals', order: str = 'desc', db: Session = Depe
 
 
 
-@router.get('/players/compare', response_model=PlayerComparisonResponse)
+@router.get('/players/compare', dependencies=[Depends(limit_analytics)], response_model=PlayerComparisonResponse)
 def compare_players(player1: int, player2: int, db: Session = Depends(get_db)):
     if player1 == player2:
         raise HTTPException(status_code=400, detail='Cannot compare a player with themselves')
@@ -106,7 +107,7 @@ def compare_players(player1: int, player2: int, db: Session = Depends(get_db)):
     return {'player1': comparison_stats(first), 'player2': comparison_stats(second)}
 
 
-@router.get('/players/rankings', response_model=PlayerRankingsResponse)
+@router.get('/players/rankings', dependencies=[Depends(limit_analytics)], response_model=PlayerRankingsResponse)
 def rank_players(
     metric: str = 'goals_per_90',
     position: str | None = None,

@@ -15,6 +15,8 @@ class Match(Base):
     kickoff_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     duration_minutes: Mapped[int] = mapped_column(Integer, default=90, server_default='90')
     status: Mapped[str] = mapped_column(String(20), default='scheduled', server_default='scheduled')
+    home_score: Mapped[int | None] = mapped_column(Integer)
+    away_score: Mapped[int | None] = mapped_column(Integer)
     import_batch_id: Mapped[int | None] = mapped_column(ForeignKey('import_batches.id',ondelete='RESTRICT'))
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),server_default=func.now())
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True),server_default=func.now(),onupdate=func.now())
@@ -23,6 +25,7 @@ class Match(Base):
         CheckConstraint('home_club_id <> away_club_id', name='ck_match_distinct_clubs'),
         CheckConstraint('duration_minutes BETWEEN 1 AND 150', name='ck_match_duration'),
         CheckConstraint("status IN ('scheduled','live','finished')", name='ck_match_status'),
+        CheckConstraint('(home_score IS NULL AND away_score IS NULL) OR (home_score IS NOT NULL AND away_score IS NOT NULL AND home_score >= 0 AND away_score >= 0 AND status = \'finished\')', name='ck_match_result'),
     )
 
 
