@@ -6,3 +6,5 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.log
+# Local API-Football cache and built dataset (licensed; never commit)
+data/
