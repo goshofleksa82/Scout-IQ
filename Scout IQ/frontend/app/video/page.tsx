@@ -1,16 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent } from "react";
 import { z } from "zod";
 import {
   calibrationError, clipBounds, codeForKey, emptyProject, eventsCsv, eventsFromCsv, filterEvents, formatTime, homography,
   markKinds, neighbour, parseProject, pitchLandmarks, playbackEnd, playerSummary, projectPoint, projectSchema, reservedKeys,
-  summarize, thirds,
+  summarize, thirds, markAt, setKey, visibleMarks, autoTags,
 } from "../../lib/video-project.mjs";
 import { Marks, type Mark } from "../../components/video/marks";
 import { Timeline } from "../../components/video/timeline";
 import { Pitch, PitchEvent } from "../../components/video/pitch";
-import { exportClips, recordingType, type ExportItem } from "../../lib/clip-export";
+import { exportClips, recordingType, resolveDuration, type ExportItem } from "../../lib/clip-export";
+import { trackMark } from "../../lib/tracker";
+import { LiveCapture, type LiveTag } from "../../components/video/live-capture";
+import { AngleVideos, AnglePanel, type Angle } from "../../components/video/angles";
+import { AutoTagPanel, type MatchEventInput } from "../../components/video/auto-tags";
+import { MarkPanel } from "../../components/video/mark-panel";
 import "../archive/archive.css";
 import "./video.css";
 
@@ -35,7 +40,13 @@ function saveFile(content: BlobPart, name: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+const noSubscribe = () => () => {};
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName));
+const clampPct = (v: number) => Math.round(Math.min(100, Math.max(0, v)) * 100) / 100;
+const shiftMark = (m: Mark, dx: number, dy: number): Mark => ({
+  ...m, a: { x: clampPct(m.a.x + dx), y: clampPct(m.a.y + dy) }, b: { x: clampPct(m.b.x + dx), y: clampPct(m.b.y + dy) },
+  points: m.points.map((q) => ({ x: clampPct(q.x + dx), y: clampPct(q.y + dy) })),
+});
 const slug = (s: string) => s.trim().replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "scoutiq";
 
 export default function VideoPage() {
@@ -75,6 +86,17 @@ export default function VideoPage() {
   const [captions, setCaptions] = useState(true);
   const [playlistName, setPlaylistName] = useState("");
   const [newCode, setNewCode] = useState({ label: "", key: "", lead: 3, lag: 4 });
+  const [moving, setMoving] = useState(false);
+  const [markSel, setMarkSel] = useState("");
+  const [drag, setDrag] = useState<{ id: string; from: Point; dx: number; dy: number } | null>(null);
+  const [tracking, setTracking] = useState<{ done: number; total: number } | null>(null);
+  const [angleUrls, setAngleUrls] = useState<Record<string, string>>({});
+  const [focusAngle, setFocusAngle] = useState("");
+  const [live, setLive] = useState(false);
+  const trackAbort = useRef<AbortController | null>(null);
+  const animatedRef = useRef(false);
+  const angleUrlsRef = useRef(angleUrls);
+  useEffect(() => { angleUrlsRef.current = angleUrls; }, [angleUrls]);
 
   const redo = useRef<Mark[]>([]);
   const queueRef = useRef<Queue | null>(null);
@@ -92,7 +114,10 @@ export default function VideoPage() {
   const landmarks = useMemo(() => pitchLandmarks(project.pitch.length, project.pitch.width), [project.pitch]);
   const calibrationH = useMemo(() => (active?.calibration && active.calibration.pairs.length >= 4 ? homography(active.calibration.pairs) : null), [active?.calibration]);
   const rms = calibrationH && active?.calibration ? calibrationError(calibrationH, active.calibration.pairs) : null;
-  const canRecord = useMemo(() => typeof window !== "undefined" && !!recordingType(), []);
+  // Server render assumes recording works so the hint does not cause a hydration mismatch.
+  const canRecord = useSyncExternalStore(noSubscribe, () => !!recordingType(), () => true);
+  const animated = !!active?.drawings.some((m) => m.keys.length || m.show);
+  useEffect(() => { animatedRef.current = animated; }, [animated]);
 
   /* ---------------- media lifecycle ---------------- */
 
@@ -102,6 +127,8 @@ export default function VideoPage() {
     setUrl(objectUrl);
     return () => URL.revokeObjectURL(objectUrl);
   }, [source]);
+
+  useEffect(() => () => { Object.values(angleUrlsRef.current).forEach((u) => URL.revokeObjectURL(u)); }, []);
 
   useEffect(() => {
     const el = frame.current;
@@ -220,7 +247,7 @@ export default function VideoPage() {
     let raf = 0, last = -1;
     const loop = () => {
       const t = v.currentTime;
-      if (Math.abs(t - last) > .08) { last = t; setTime(t); }
+      if (Math.abs(t - last) > (animatedRef.current ? .03 : .08)) { last = t; setTime(t); }
       const q = queueRef.current;
       if (q) {
         const e = projectRef.current.events.find((x) => x.id === q.ids[q.index]);
@@ -319,17 +346,30 @@ export default function VideoPage() {
       else { update({ target: pt }); setLocateStep("location"); }
       return;
     }
+    if (mode === "draw" && moving) {
+      const rel = time - active.time;
+      const near = active.drawings.map((m) => ({ m, at: markAt(m, rel) as Mark }))
+        .map(({ m, at }) => ({ id: m.id, d: Math.min(Math.hypot(at.a.x - p.x, (at.a.y - p.y) / aspect), Math.hypot(at.b.x - p.x, (at.b.y - p.y) / aspect)) }))
+        .sort((x, y) => x.d - y.d)[0];
+      const id = markSel && active.drawings.some((m) => m.id === markSel) ? markSel : near && near.d < 6 ? near.id : "";
+      if (!id) return;
+      setMarkSel(id);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDrag({ id, from: p, dx: 0, dy: 0 });
+      return;
+    }
     if (mode !== "draw" || active.drawings.length >= 80) return;
     if (kind === "Text") {
-      update({ drawings: [...active.drawings, { id: uuid(), kind, a: p, b: p, points: [], text: (text.trim() || "Text").slice(0, 80), color: ink, width }] });
+      update({ drawings: [...active.drawings, { ...windowFor(), id: uuid(), kind, a: p, b: p, points: [], text: (text.trim() || "Text").slice(0, 80), color: ink, width, keys: [], tracked: false }] });
       redo.current = [];
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    setDraft({ id: uuid(), kind, a: p, b: p, points: kind === "Freehand" || kind === "Zone" ? [p] : [], text: "", color: ink, width });
+    setDraft({ ...windowFor(), id: uuid(), kind, a: p, b: p, points: kind === "Freehand" || kind === "Zone" ? [p] : [], text: "", color: ink, width, keys: [], tracked: false });
   }
 
   function onOverlayMove(e: PointerEvent<SVGSVGElement>) {
+    if (drag) { const p = pointOf(e); setDrag({ ...drag, dx: p.x - drag.from.x, dy: p.y - drag.from.y }); return; }
     if (!draft) return;
     const p = pointOf(e);
     if (draft.kind === "Freehand" || draft.kind === "Zone") {
@@ -339,11 +379,105 @@ export default function VideoPage() {
   }
 
   function onOverlayUp(e: PointerEvent<SVGSVGElement>) {
+    if (drag && active) { applyMove(drag.id, drag.dx, drag.dy); setDrag(null); return; }
     if (!draft || !active) return;
     const done = draft.kind === "Freehand" || draft.kind === "Zone" ? draft : { ...draft, b: pointOf(e) };
     const tiny = Math.hypot(done.b.x - done.a.x, done.b.y - done.a.y) < .3 && done.kind !== "Spotlight" && done.points.length < 3;
     if (!tiny) { update({ drawings: [...active.drawings, done] }); redo.current = []; }
     setDraft(undefined);
+  }
+
+  /** Drawings made away from the tagged moment appear for 3 s from where they were drawn. */
+  function windowFor(): { show: [number, number] | null } {
+    if (!active) return { show: null };
+    const rel = Math.round((time - active.time) * 10) / 10;
+    return Math.abs(rel) > .15 ? { show: [rel, Math.min(rel + 3, playbackEnd(active) - active.time)] } : { show: null };
+  }
+
+  function updateMark(id: string, fields: Partial<Mark>) {
+    if (!active) return;
+    update({ drawings: active.drawings.map((m) => (m.id === id ? { ...m, ...fields } : m)) });
+  }
+
+  /** Drag result: on the tagged frame of a static drawing it just moves; anywhere else it records a keyframe. */
+  function applyMove(id: string, dx: number, dy: number) {
+    if (!active || (Math.abs(dx) < .05 && Math.abs(dy) < .05)) return;
+    const mark = active.drawings.find((m) => m.id === id);
+    if (!mark) return;
+    const rel = time - active.time;
+    if (!mark.keys.length && Math.abs(rel) < .05) { updateMark(id, shiftMark(mark, dx, dy)); return; }
+    const now = shiftMark(markAt(mark, rel) as Mark, dx, dy);
+    const seeded = mark.keys.length ? mark : setKey(mark, 0, mark.a, mark.b) as Mark;
+    updateMark(id, { keys: (setKey(seeded, rel, now.a, now.b) as Mark).keys });
+  }
+
+  async function runTrack(id: string) {
+    const v = media.current;
+    if (!v || !active || tracking) return;
+    const mark = active.drawings.find((m) => m.id === id);
+    if (!mark) return;
+    stopQueue();
+    const tagId = active.id, controller = new AbortController();
+    trackAbort.current = controller;
+    setTracking({ done: 0, total: 1 });
+    setError("");
+    try {
+      const result = await trackMark(v, markAt(mark, 0) as Mark, active.time, active.start, playbackEnd(active), {
+        signal: controller.signal, onProgress: (done, total) => setTracking({ done, total }),
+      });
+      if (controller.signal.aborted || result.keys.length < 2) { if (!controller.signal.aborted) setError("The player could not be followed from this frame. Try a larger spotlight on a clearly visible player."); return; }
+      const first = result.keys[0].t, last = result.keys[result.keys.length - 1].t;
+      setProject((p) => ({ ...p, events: p.events.map((e) => (e.id !== tagId ? e : { ...e, drawings: e.drawings.map((m) => (m.id !== id ? m : { ...m, keys: result.keys, tracked: true, show: m.show ?? [first, last] })) })) }));
+      setNotice(`Tracked the player over ${(last - first).toFixed(1)} s (${result.keys.length} positions).${result.lostForward || result.lostBackward ? " Tracking stopped where the player was lost; drag the drawing with Move to correct or extend it." : ""}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Tracking failed in this browser.");
+    } finally {
+      setTracking(null);
+      trackAbort.current = null;
+    }
+  }
+
+  function addAngle(file: File) {
+    if (!/\.(mp4|webm|mov|m4v|mkv)$/i.test(file.name) || file.size === 0 || file.size > 8 * 1024 ** 3) { setError("Choose a local MP4, WebM, MOV, M4V or MKV file under 8 GB."); return; }
+    if (project.angles.length >= 4) return;
+    const id = uuid();
+    setAngleUrls((u) => ({ ...u, [id]: URL.createObjectURL(file) }));
+    setProject((p) => ({ ...p, angles: [...p.angles, { id, name: (file.name.replace(/\.[^.]+$/, "").trim() || "Angle").slice(0, 60), videoName: file.name.slice(0, 255), offset: 0 }] }));
+  }
+  function relinkAngle(id: string, file: File) {
+    setAngleUrls((u) => { if (u[id]) URL.revokeObjectURL(u[id]); return { ...u, [id]: URL.createObjectURL(file) }; });
+    setProject((p) => ({ ...p, angles: p.angles.map((a) => (a.id === id ? { ...a, videoName: file.name.slice(0, 255) } : a)) }));
+  }
+  function changeAngle(id: string, fields: Partial<Angle>) {
+    setProject((p) => ({ ...p, angles: p.angles.map((a) => (a.id === id ? { ...a, ...fields } : a)) }));
+  }
+  function removeAngle(id: string) {
+    setAngleUrls((u) => { if (u[id]) URL.revokeObjectURL(u[id]); const rest = { ...u }; delete rest[id]; return rest; });
+    setProject((p) => ({ ...p, angles: p.angles.filter((a) => a.id !== id) }));
+    if (focusAngle === id) setFocusAngle("");
+  }
+
+  function finishLive(file: File, tags: LiveTag[]) {
+    setLive(false);
+    chooseVideo(file);
+    const items: Tag[] = tags.flatMap((t) => {
+      const code = project.codes.find((c) => c.label === t.label);
+      if (!code) return [];
+      const { start, end } = clipBounds(t.time, code, t.time + code.lag + 1);
+      return [{ id: uuid(), category: code.label, time: t.time, start, end, side: t.side, outcome: "" as const,
+        team: t.side ? project.teams[t.side].name : "", player: "", notes: "Live tag.", location: null, target: null, freeze: 3, drawings: [], calibration: null }];
+    });
+    setProject((p) => ({ ...p, events: [...p.events, ...items].slice(0, 2000) }));
+    setNotice(`Live recording opened with ${items.length} tags. Save the project and keep the video file together.`);
+  }
+
+  function createAutoTags(events: MatchEventInput[], label: string) {
+    const { tags, codes, skipped } = autoTags(project, events, uuid, duration || Infinity);
+    const room = Math.max(0, 2000 - project.events.length);
+    const next = { ...project, codes, events: [...project.events, ...(tags as Tag[]).slice(0, room)] };
+    if (!projectSchema.safeParse(next).success) { setError("Those events could not be added to this project."); return; }
+    setProject(next);
+    setNotice(`Created ${Math.min(tags.length, room)} auto-tags from ${label}.${skipped.length ? ` Skipped ${skipped.length}: ${skipped.slice(0, 3).join("; ")}${skipped.length > 3 ? "…" : ""}.` : ""}`);
   }
 
   function undoMark() {
@@ -360,7 +494,7 @@ export default function VideoPage() {
 
   const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
   keyHandler.current = (e: KeyboardEvent) => {
-    if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || live) return;
     const v = media.current;
     const key = e.key.toLowerCase();
     if (key === "?") { setHelp((h) => !h); return; }
@@ -480,7 +614,10 @@ export default function VideoPage() {
 
   /* ---------------- render ---------------- */
 
-  const showOverlay = !!active && (mode !== "none" || frozen || Math.abs(time - active.time) < .15);
+  const shownMarks = active ? (visibleMarks(active.drawings, active.time, time, { frozen, editing: mode === "draw" }) as Mark[]) : [];
+  const displayed = drag ? shownMarks.map((m) => (m.id === drag.id ? shiftMark(m, drag.dx, drag.dy) : m)) : shownMarks;
+  const showOverlay = !!active && !focusAngle && (mode !== "none" || displayed.length > 0);
+  const card = queue && queued && !frozen && time - queued.start < 2.2 && time >= queued.start - .5 ? queued : null;
   const summary = useMemo(() => summarize({ ...project, events: visible }), [project, visible]);
   const players = useMemo(() => playerSummary({ ...project, events: visible }).slice(0, 15), [project, visible]);
   const third = useMemo(() => thirds(visible), [visible]);
@@ -524,9 +661,12 @@ export default function VideoPage() {
         <div className="archive-actions">
           <button onClick={() => saveFile(JSON.stringify(projectSchema.parse(project), null, 2), `${slug(project.title || "scoutiq-project")}.json`, "application/json")}>Save project</button>
           <button disabled={!project.events.length} onClick={() => saveFile(eventsCsv(project), `${slug(project.title || "scoutiq")}-events.csv`, "text/csv;charset=utf-8")}>Export tags CSV</button>
+          <button aria-pressed={live} onClick={() => setLive((v) => !v)}>● Live capture</button>
           <button onClick={() => { if (!project.events.length || window.confirm("Start a new project? Unsaved tags will be lost.")) { setProject(emptyProject() as Project); select(""); stopQueue(); localStorage.removeItem(AUTOSAVE); } }}>New project</button>
         </div>
       </section>
+
+      {live && <LiveCapture codes={project.codes} teams={project.teams} onFinish={finishLive} onClose={() => setLive(false)} />}
 
       {url && <section className="archive-card v-studio" aria-labelledby="playback">
         <h2 id="playback" className="sr-only">Match video</h2>
@@ -538,9 +678,11 @@ export default function VideoPage() {
                   onError={() => setError("This browser could not decode the video. MP4 (H.264) or WebM work everywhere.")}
                   onLoadedMetadata={(e) => {
                     const v = e.currentTarget;
-                    if (!Number.isFinite(v.duration) || v.duration > 86400) { setError("This video has an unsupported duration."); return; }
-                    setDuration(v.duration);
                     if (v.videoWidth && v.videoHeight) setAspect(v.videoWidth / v.videoHeight);
+                    void resolveDuration(v).then((d) => {
+                      if (!Number.isFinite(d) || d > 86400) { setError("This video has an unsupported duration."); return; }
+                      setDuration(d);
+                    });
                   }}
                   onTimeUpdate={(e) => { if (e.currentTarget.paused) setTime(e.currentTarget.currentTime); }}
                   onSeeked={(e) => setTime(e.currentTarget.currentTime)}
@@ -550,9 +692,17 @@ export default function VideoPage() {
                   aria-label="Match video" />
                 {showOverlay && active && <svg className={`video-marks ${mode !== "none" ? "editing" : ""} mode-${mode}`} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden
                   onPointerDown={onOverlayDown} onPointerMove={onOverlayMove} onPointerUp={onOverlayUp} onPointerCancel={() => setDraft(undefined)}>
-                  <Marks marks={draft ? [...active.drawings, draft] : active.drawings} aspect={aspect} unit={unit} calibration={active.calibration} showCalibration={mode === "calibrate"} />
+                  <Marks marks={draft ? [...displayed, draft] : displayed} aspect={aspect} unit={unit} calibration={active.calibration} showCalibration={mode === "calibrate"} />
                 </svg>}
               </div>
+              <AngleVideos angles={project.angles} urls={angleUrls} main={media} focus={focusAngle} onFocus={setFocusAngle} />
+              {card && <div className="v-card" aria-live="polite">
+                <small>{queue!.index + 1} / {queue!.ids.length}</small>
+                <strong>{card.category}{card.outcome === "success" ? " ✓" : card.outcome === "fail" ? " ✗" : ""}</strong>
+                <span>{[card.side ? teamName(card.side) : card.team, card.player, formatTime(card.time)].filter(Boolean).join(" · ")}</span>
+                {card.notes && !card.notes.startsWith("Auto-tag") && <p>{card.notes.slice(0, 160)}</p>}
+              </div>}
+              {queue && <div className="v-progress" aria-hidden>{queue.ids.map((id, i) => <i key={id} className={i < queue.index ? "done" : i === queue.index ? "now" : ""} />)}</div>}
               {queue && <div className="v-hud">
                 <span>{queue.index + 1}/{queue.ids.length} · {queued?.category}{queued?.player ? ` · ${queued.player}` : ""}{frozen ? " · paused for drawing" : ""}</span>
                 <button onClick={() => advance(-1)} aria-label="Previous clip">◀</button>
@@ -598,6 +748,12 @@ export default function VideoPage() {
         </div>
       </section>}
 
+      {url && <section className="archive-card v-extras" aria-label="Camera angles and match events">
+        <AnglePanel angles={project.angles} urls={angleUrls} onAdd={addAngle} onRelink={relinkAngle} onChange={changeAngle} onRemove={removeAngle} />
+        <AutoTagPanel kickoffs={project.kickoffs} time={time} available={available}
+          onKickoff={(half, value) => setProject((p) => ({ ...p, kickoffs: { ...p.kickoffs, [half]: value } }))} onCreate={createAutoTags} />
+      </section>}
+
       {active && url && <section className="archive-card" aria-labelledby="tag-editor">
         <h2 id="tag-editor"><span className="v-chip" style={{ background: codeColor.get(active.category) }} /> {active.category} · {formatTime(active.time)}{active.side ? ` · ${teamName(active.side)}` : ""}</h2>
         <div className="v-editor">
@@ -641,9 +797,10 @@ export default function VideoPage() {
               {inks.map((c) => <button key={c} role="radio" aria-checked={ink === c} aria-label={c} className="v-ink" style={{ background: c }} onClick={() => setInk(c)} />)}
               <input type="color" aria-label="Custom colour" value={ink} onChange={(e) => setInk(e.target.value)} />
             </div>
+            <button aria-pressed={moving} onClick={() => setMoving((m) => !m)} title="Drag a drawing; away from the tagged moment this records a keyframe">✥ Move / keyframe</button>
             <label>Weight<select value={width} onChange={(e) => setWidth(Number(e.target.value))}>{[[.3, "Thin"], [.55, "Normal"], [.9, "Bold"], [1.4, "Heavy"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
             {kind === "Text" && <label>Label<input maxLength={80} value={text} onChange={(e) => setText(e.target.value)} placeholder="e.g. Press trigger" /></label>}
-            <p className="v-hint">{kind === "Spotlight" ? "Click a player's feet and drag to size the spotlight." : kind === "Freehand" || kind === "Zone" ? "Drag to draw." : kind === "Text" ? "Click where the label goes." : kind === "Distance" ? "Drag between two points. Calibrate this frame to see metres." : "Drag on the video."}</p>
+            <p className="v-hint">{moving ? "Drag a drawing. Step through the clip (, and .) and drag again to add keyframes." : kind === "Spotlight" ? "Click a player's feet and drag to size the spotlight." : kind === "Freehand" || kind === "Zone" ? "Drag to draw." : kind === "Text" ? "Click where the label goes." : kind === "Distance" ? "Drag between two points. Calibrate this frame to see metres." : "Drag on the video."}</p>
           </div>}
           {mode === "calibrate" && <div className="archive-actions v-palette">
             <label>Next landmark<select value={landmark} onChange={(e) => setLandmark(Number(e.target.value))}>
@@ -657,6 +814,10 @@ export default function VideoPage() {
               {" "}Calibration applies to this frame only: a camera pan or zoom needs a new one.
             </p>
           </div>}
+          <MarkPanel marks={active.drawings} selected={markSel} rel={time - active.time} clip={[active.start - active.time, playbackEnd(active) - active.time]}
+            tracking={tracking} onSelect={setMarkSel} onChange={updateMark}
+            onRemove={(id) => { update({ drawings: active.drawings.filter((m) => m.id !== id) }); if (markSel === id) setMarkSel(""); }}
+            onTrack={(id) => void runTrack(id)} onCancelTrack={() => trackAbort.current?.abort()} />
           {mode === "locate" && <p className="v-hint">Click the {locateStep === "location" ? "player's feet where the action starts" : "point where the action ends (e.g. pass receiver)"} on the video.</p>}
         </div>
 
@@ -771,7 +932,7 @@ export default function VideoPage() {
             {[["Space", "Play / pause"], ["J / K / L", "Back 5 s / pause / play faster"], ["← / →", "Seek 5 s (Shift: 1 s)"], [", / .", "Previous / next frame"],
               ["[ / ]", "Previous / next tag (or clip in a playlist)"], ["Code keys", "Tag with that code (see code window)"], ["H / A", "Home / away for the next and selected tag"],
               ["S / X", "Mark selected tag successful / unsuccessful"], ["D", "Draw on selected tag"], ["Z", "Undo last drawing"], ["F", "Fullscreen"],
-              ["Delete", "Delete selected tag"], ["Esc", "Stop playlist or drawing"], ["?", "This panel"]].map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}
+              ["Delete", "Delete selected tag"], ["Move tool", "Drag drawings at different moments to animate them"], ["Esc", "Stop playlist or drawing"], ["?", "This panel"]].map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}
           </dl>
           <button onClick={() => setHelp(false)} autoFocus>Close</button>
         </div>

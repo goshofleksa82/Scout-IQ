@@ -27,7 +27,7 @@ test("v1 projects migrate to v2 and keep their tags", () => {
 });
 
 test("v2 projects round-trip", () => {
-  const p = v2([ev({ drawings: [{ id: id(), kind: "Freehand", a: {x:1,y:1}, b: {x:2,y:2}, points: [{x:1,y:1},{x:2,y:2}], text: "", color: "#123abc", width: 1 }] })]);
+  const p = v2([ev({ drawings: [{ id: id(), kind: "Freehand", a: {x:1,y:1}, b: {x:2,y:2}, points: [{x:1,y:1},{x:2,y:2}], text: "", color: "#123abc", width: 1, keys: [{ t: 0, a: {x:1,y:1}, b: {x:2,y:2} }], show: [-1, 2], tracked: false }] })]);
   assert.deepEqual(projectSchema.parse(JSON.parse(JSON.stringify(p))), p);
 });
 

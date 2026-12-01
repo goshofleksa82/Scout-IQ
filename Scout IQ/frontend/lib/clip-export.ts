@@ -1,4 +1,5 @@
 import { drawMarks, type Mark, type Calibration } from "../components/video/marks";
+import { visibleMarks } from "./video-project.mjs";
 
 export type ExportItem = { start: number; end: number; time: number; freeze: number; marks: Mark[]; calibration: Calibration | null; caption: string };
 
@@ -56,7 +57,10 @@ export async function exportClips(video: HTMLVideoElement, items: ExportItem[], 
   let raf = 0;
   const paint = () => {
     ctx.drawImage(video, 0, 0, W, H);
-    if (current && (frozen || Math.abs(video.currentTime - current.time) < 0.12)) drawMarks(ctx, current.marks, W, H, current.calibration);
+    if (current) {
+      const marks = visibleMarks(current.marks, current.time, video.currentTime, { frozen }) as Mark[];
+      if (marks.length) drawMarks(ctx, marks, W, H, current.calibration);
+    }
     if (current && opts.captions && current.caption) {
       const size = Math.round(H / 26);
       ctx.font = `700 ${size}px system-ui, sans-serif`; ctx.textBaseline = "top"; ctx.textAlign = "left";
@@ -114,4 +118,25 @@ export async function exportClips(video: HTMLVideoElement, items: ExportItem[], 
   if (opts.signal.aborted) return null;
   opts.onProgress(total, total);
   return { blob: new Blob(chunks, { type: type.split(";")[0] }), extension: type.startsWith("video/mp4") ? "mp4" : "webm" };
+}
+
+/**
+ * Browser-recorded WebM files (live capture, exports) carry no duration until they are
+ * scanned, so `duration` reads Infinity. Seeking far past the end makes the browser
+ * compute it; then return to the start. Resolves with the finite duration, or NaN.
+ */
+export function resolveDuration(video: HTMLVideoElement): Promise<number> {
+  if (Number.isFinite(video.duration)) return Promise.resolve(video.duration);
+  return new Promise((resolve) => {
+    const done = () => {
+      if (!Number.isFinite(video.duration)) return;
+      video.removeEventListener("durationchange", done);
+      window.clearTimeout(timer);
+      video.currentTime = 0;
+      resolve(video.duration);
+    };
+    const timer = window.setTimeout(() => { video.removeEventListener("durationchange", done); resolve(NaN); }, 15000);
+    video.addEventListener("durationchange", done);
+    video.currentTime = 1e101;
+  });
 }

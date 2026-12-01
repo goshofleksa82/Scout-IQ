@@ -60,6 +60,11 @@ export const markSchema = z.object({
   text: z.string().max(80).default(""),
   color: hex,
   width: z.number().min(.2).max(3).default(.55),
+  // Keyframes in seconds relative to the tag moment. Empty = a static drawing.
+  keys: z.array(z.object({ t: z.number().min(-180).max(180), a: point, b: point })).max(900).default([]),
+  // Visibility window relative to the tag moment; null = the classic freeze-frame drawing.
+  show: z.tuple([z.number().min(-180).max(180), z.number().min(-180).max(180)]).nullable().default(null),
+  tracked: z.boolean().default(false),
 });
 
 const pitchPoint = z.object({ x: z.number().min(-10).max(200), y: z.number().min(-10).max(150) });
@@ -109,6 +114,10 @@ export const projectSchemaV2 = z.object({
   codes: z.array(codeSchema).min(1).max(60),
   events: z.array(eventSchema).max(2000),
   playlists: z.array(playlistSchema).max(50).default([]),
+  // Extra camera angles. Video files stay on the device; only names and sync offsets are saved.
+  angles: z.array(z.object({ id: z.string().uuid(), name: z.string().trim().min(1).max(60), videoName: z.string().max(255), offset: z.number().min(-7200).max(7200) })).max(4).default([]),
+  // Video time (s) of each half's kick-off, used to place match events on the video.
+  kickoffs: z.object({ first: timestamp.nullable(), second: timestamp.nullable() }).default({ first: null, second: null }),
 }).refine((p) => new Set(p.events.map((e) => e.id)).size === p.events.length, "Each event needs a unique ID")
   .refine((p) => new Set(p.codes.map((c) => c.label)).size === p.codes.length, "Code labels must be unique")
   .refine((p) => {
@@ -125,7 +134,7 @@ export function emptyProject() {
     teams: { home: { name: "Home", color: "#90cdff" }, away: { name: "Away", color: "#ff8d89" } },
     pitch: { length: 105, width: 68 },
     codes: defaultCodes.map((c) => ({ ...c })),
-    events: [], playlists: [],
+    events: [], playlists: [], angles: [], kickoffs: { first: null, second: null },
   };
 }
 
@@ -392,6 +401,130 @@ export function eventsFromCsv(text, newId) {
       team: unescape(r[idx.team] ?? "").slice(0, 100), player: unescape(r[idx.player] ?? "").slice(0, 100), notes: unescape(r[idx.notes] ?? "").slice(0, 2000),
       location: pt(num(r, idx.x), num(r, idx.y)), target: pt(num(r, idx.ex), num(r, idx.ey)), freeze: 3, drawings: [], calibration: null,
     });
+  });
+  return { events, errors };
+}
+
+/* ------------------------------------------------------------------ */
+/* Animated telestration                                               */
+/* ------------------------------------------------------------------ */
+
+const lerp = (p, q, f) => ({ x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f });
+
+/** Geometry of a mark at `rel` seconds from its tag moment (interpolated between keyframes). */
+export function markAt(mark, rel) {
+  const keys = mark.keys ?? [];
+  if (!keys.length) return mark;
+  let a, b;
+  if (rel <= keys[0].t) ({ a, b } = keys[0]);
+  else if (rel >= keys[keys.length - 1].t) ({ a, b } = keys[keys.length - 1]);
+  else {
+    const i = keys.findIndex((k) => k.t > rel);
+    const k0 = keys[i - 1], k1 = keys[i], f = (rel - k0.t) / (k1.t - k0.t || 1);
+    a = lerp(k0.a, k1.a, f); b = lerp(k0.b, k1.b, f);
+  }
+  const dx = a.x - mark.a.x, dy = a.y - mark.a.y;
+  const points = (mark.points ?? []).map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  return { ...mark, a, b, points };
+}
+
+/** Insert or replace the keyframe at `rel` (keys stay sorted; within 1/50 s counts as the same frame). */
+export function setKey(mark, rel, a, b) {
+  const t = Math.round(rel * 1000) / 1000;
+  const keys = (mark.keys ?? []).filter((k) => Math.abs(k.t - t) > .02);
+  keys.push({ t, a, b });
+  keys.sort((p, q) => p.t - q.t);
+  return { ...mark, keys: keys.slice(0, 900) };
+}
+
+/** Visibility window of a mark relative to its tag; null for classic freeze-frame drawings. */
+export function showWindow(mark) {
+  if (mark.show) return mark.show;
+  const keys = mark.keys ?? [];
+  return keys.length > 1 ? [keys[0].t, keys[keys.length - 1].t] : null;
+}
+
+/**
+ * Marks of one tag that should be on screen at absolute video time `time`,
+ * already moved to their keyframed positions. Classic drawings show only on
+ * the tagged frame (or while playback is frozen there).
+ */
+export function visibleMarks(marks, tagTime, time, { frozen = false, editing = false } = {}) {
+  const rel = time - tagTime, onFrame = Math.abs(rel) < .15;
+  return marks.filter((m) => {
+    if (editing) return true;
+    const w = showWindow(m);
+    return w ? rel >= w[0] - .02 && rel <= w[1] + .02 : frozen || onFrame;
+  }).map((m) => markAt(m, rel));
+}
+
+/* ------------------------------------------------------------------ */
+/* Match events -> video tags                                          */
+/* ------------------------------------------------------------------ */
+
+export const eventCodes = { goal: "Goal", own_goal: "Own goal", penalty: "Penalty", yellow_card: "Yellow card", red_card: "Red card", substitution: "Substitution" };
+
+/**
+ * Video time of a match-clock event. Minute 23 is the 23rd minute (22:00-23:00),
+ * so the estimate is its midpoint; added time counts on from minute 45 or 90.
+ * Returns null when the needed kick-off has not been marked.
+ */
+export function eventVideoTime(minute, added, kickoffs) {
+  const secondHalf = minute > 45;
+  const kick = secondHalf ? kickoffs.second : kickoffs.first;
+  if (kick === null || kick === undefined) return null;
+  const into = (secondHalf ? minute - 46 : minute - 1) + (added || 0);
+  return Math.max(0, kick + into * 60 + 30);
+}
+
+/**
+ * Build tags from match events. Each event: { minute, added, type, side, team, player, note }.
+ * Clips are widened to at least 40 s before and 25 s after, because a match minute
+ * only locates an event to within a minute.
+ */
+export function autoTags(project, events, newId, duration = Infinity) {
+  const tags = [], skipped = [], codes = [...project.codes];
+  for (const ev of events) {
+    const label = eventCodes[ev.type];
+    if (!label) { skipped.push(`${ev.type} at ${ev.minute}'`); continue; }
+    const t = eventVideoTime(ev.minute, ev.added, project.kickoffs);
+    if (t === null) { skipped.push(`${label} at ${ev.minute}' (mark the ${ev.minute > 45 ? "second" : "first"}-half kick-off)`); continue; }
+    if (t > duration) { skipped.push(`${label} at ${ev.minute}' (after the end of the video)`); continue; }
+    let code = codes.find((c) => c.label === label);
+    if (!code) {
+      if (codes.length >= 60) { skipped.push(`${label}: the code window is full`); continue; }
+      code = { label, key: "", lead: 12, lag: 8, color: palette[codes.length % palette.length] };
+      codes.push(code);
+    }
+    const start = Math.max(0, t - Math.max(40, code.lead)), end = Math.min(duration, t + Math.max(25, code.lag));
+    const clock = `${ev.minute}${ev.added ? `+${ev.added}` : ""}'`;
+    tags.push({
+      id: newId(), category: label, time: t, start, end: end > t ? end : null, side: ev.side || "", outcome: "",
+      team: ev.side ? project.teams[ev.side].name : (ev.team || "").slice(0, 100), player: (ev.player || "").slice(0, 100),
+      notes: [`Auto-tag from match minute ${clock}; timing approximate (about ±30 s), adjust the clip if needed.`, ev.note].filter(Boolean).join(" ").slice(0, 2000),
+      location: null, target: null, freeze: 0, drawings: [], calibration: null,
+    });
+  }
+  return { tags, codes, skipped };
+}
+
+/** Parse an events CSV with columns minute, added, type, team (home/away), player, note. */
+export function eventsFromMatchCsv(text) {
+  const rows = parseCsv(text);
+  if (!rows.length) return { events: [], errors: ["The file is empty."] };
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  const col = (name) => head.indexOf(name);
+  const cell = (r, name) => (col(name) >= 0 ? (r[col(name)] || "").trim() : "");
+  if (col("minute") < 0 || col("type") < 0) return { events: [], errors: ["Columns minute and type are required."] };
+  const events = [], errors = [];
+  rows.slice(1).forEach((r, i) => {
+    if (r.every((c) => !c.trim())) return;
+    const minute = Number(cell(r, "minute")), added = cell(r, "added") ? Number(cell(r, "added")) : 0;
+    const type = cell(r, "type").toLowerCase().replace(/[\s-]+/g, "_");
+    const team = cell(r, "team");
+    const side = /^home$/i.test(team) ? "home" : /^away$/i.test(team) ? "away" : "";
+    if (!Number.isInteger(minute) || minute < 1 || minute > 130 || !Number.isInteger(added) || added < 0 || added > 30) { errors.push(`Row ${i + 2}: invalid minute.`); return; }
+    events.push({ minute, added, type, side, team: side ? "" : team, player: cell(r, "player"), note: cell(r, "note") });
   });
   return { events, errors };
 }
