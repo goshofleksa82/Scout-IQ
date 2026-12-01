@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   Building2,
   X,
+  Clapperboard,
+  Shapes,
 } from "lucide-react";
 import { AuthStatus, HeaderAccount, useAuth } from "./auth";
 import { MotionControl } from "./motion";
@@ -24,7 +26,8 @@ const links = [
   { href: "/players", name: "Player database", icon: Search },
   { href: "/compare", name: "Compare players", icon: GitCompareArrows },
   { href: "/clubs", name: "Club intelligence", icon: Building2 },
-  { href: "/video", name: "Video analysis", icon: FileText },
+  { href: "/video", name: "Match studio", icon: Clapperboard },
+  { href: "/board", name: "Tactical board", icon: Shapes },
   { href: "/archive", name: "Historical archive", icon: Compass },
   { href: "/methodology", name: "Methodology", icon: BookOpen },
 ];

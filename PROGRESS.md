@@ -49,3 +49,29 @@ Registered scouts can create, search and edit their own unlisted prospects. The 
 Migration `20261124_0018` applied after a verified local backup. The development catalogue checksum and historical archive fingerprint match the pre-migration values. Schema drift and audit checks passed. The final backend suite passed **482 tests**, including snapshot retention, admin privacy, owner-constraint and input-validation checks. The frontend suite passed **33 tests**.
 
 Post-fix TypeScript checking and the production Worker build passed. A browser smoke test using an isolated test account created an unlisted player, saved a report, renamed the player and saved a second report revision. Opening revision one showed the original name. The test schema was removed after preview.
+
+## 30 November 2026
+
+### Match studio (video workspace v2)
+
+`/video` is now a full coding and presentation workspace, all in the browser at zero running cost:
+
+- **Code window** with per-code hotkeys, lead/lag clip windows, home/away side and success/fail outcome (keys H/A and S/X). Tagging no longer pauses playback unless chosen, so a match can be coded live.
+- **Transport**: J/K/L, frame stepping (`,` `.`) at a chosen FPS, previous/next tag (`[` `]`), speed 0.1×–4×, fullscreen; `?` lists every shortcut.
+- **Multi-lane timeline** with zoom up to 32×, clip bars per code, click-to-scrub and click-to-select.
+- **Telestration**: arrow, line, dashed run, freehand, circle, rectangle, spotlight (darkens the rest of the frame), zone, text, distance; any colour and four weights; undo/redo. Drawings now show in fullscreen and hold on screen for a configurable time during playback.
+- **Pitch calibration** per frame from 4+ standard landmarks (planar homography, RMS error reported with 5+ points). Calibrated frames give distances in metres and let a scout click a player on video to place the event on the 2D pitch.
+- **Clips & playlists**: filter by code/team/outcome/text, play back-to-back, present fullscreen, save named playlists.
+- **Video export with burned-in drawings and captions** through canvas + MediaRecorder (WebM, or MP4 on Safari). No FFmpeg or server needed, so the FFmpeg licensing question in TRACKING_EVALUATION.md does not apply to this path.
+- **Match report**: per-code counts by team with success rates, player table, event map with pass/run targets, thirds split; print or save as PDF.
+- **Data**: project format v2 (v1 files open and migrate automatically), local autosave with restore prompt, CSV import and richer CSV export.
+
+### Tactical board
+
+New `/board`: both teams with seven formations, drag players and ball, pass/run/dribble arrows, multi-step plays with eased animation, movement trails showing metres run between steps, fullscreen presentation, PNG export and JSON save/open with autosave.
+
+### Verification
+
+Frontend unit tests extended from 3 to 15 for the video and board modules (migration, hotkeys, clip bounds, filtering, summaries, homography recovery, landmarks, CSV round-trip and error reporting, formations, interpolation). Both new pages pass strict TypeScript checking. Not yet exercised in a browser: run `npm run typecheck`, `npm test`, `npm run build`, then try `/video` with a real match file and `/board`.
+
+Hosting plan: [FREE_HOSTING.md](FREE_HOSTING.md).
